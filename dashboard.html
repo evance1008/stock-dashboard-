@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>日本株 分析ダッシュボード</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #0f1117; --bg2: #1a1d27; --bg3: #22263a;
+  --accent: #4f8ef7; --accent2: #7c5cfc;
+  --green: #22c55e; --red: #ef4444; --yellow: #f59e0b;
+  --text: #e2e8f0; --text2: #94a3b8; --border: #2d3354; --radius: 12px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--text); font-family: 'Segoe UI','Noto Sans JP',sans-serif; font-size: 14px; }
+
+/* ── Header ─────────────────────── */
+header {
+  background: linear-gradient(135deg,#1a1d27,#22263a);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+header h1 { font-size: 17px; font-weight: 700;
+  background: linear-gradient(90deg,var(--accent),var(--accent2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.badge { border-radius: 6px; padding: 2px 9px; font-size: 11px; border: 1px solid; }
+.badge-demo { background:#f59e0b22; color:var(--yellow); border-color:var(--yellow); }
+.badge-live { background:#22c55e22; color:var(--green); border-color:var(--green); }
+.ts { margin-left: auto; color: var(--text2); font-size: 11px; }
+.btn-refresh { background: var(--bg3); border: 1px solid var(--border); color: var(--text2);
+  border-radius: 8px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
+.btn-refresh:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ── Layout ─────────────────────── */
+.layout { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 52px); }
+@media (max-width: 768px) {
+  .layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .left-panel { height: 220px; }
+}
+
+/* ── Left Panel ─────────────────── */
+.left-panel { background: var(--bg2); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; overflow: hidden; }
+.search-area { padding: 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.search-area input {
+  width: 100%; padding: 7px 11px; background: var(--bg3);
+  border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; outline: none;
+}
+.search-area input:focus { border-color: var(--accent); }
+.filter-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.filter-row select {
+  background: var(--bg3); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text2); font-size: 12px; padding: 3px 6px; flex: 1; min-width: 90px;
+}
+.stock-list { flex: 1; overflow-y: auto; }
+.stock-item {
+  padding: 10px 14px; border-bottom: 1px solid var(--border);
+  cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+  transition: background 0.15s;
+}
+.stock-item:hover { background: var(--bg3); }
+.stock-item.active { background: #4f8ef720; border-left: 3px solid var(--accent); }
+.stock-item-top { display: flex; justify-content: space-between; align-items: center; }
+.stock-name { font-size: 13px; font-weight: 600; }
+.stock-code { font-size: 11px; color: var(--text2); }
+.stock-score { font-size: 14px; font-weight: 700; }
+.stock-item-bottom { display: flex; gap: 8px; align-items: center; }
+.dev-pct { font-size: 11px; }
+.label-chip { font-size: 10px; border-radius: 4px; padding: 1px 6px; border: 1px solid; }
+
+/* ── Right Panel ─────────────────── */
+.right-panel { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+/* ── KPI Cards ─────────────────── */
+.kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 600px) { .kpi-row { grid-template-columns: repeat(2,1fr); } }
+.kpi-card {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.kpi-label { font-size: 11px; color: var(--text2); margin-bottom: 4px; }
+.kpi-val { font-size: 22px; font-weight: 700; }
+
+/* ── Section Cards ─────────────────── */
+.card {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px;
+}
+.card-title { font-size: 13px; font-weight: 600; color: var(--text2); margin-bottom: 12px;
+  text-transform: uppercase; letter-spacing: 0.06em; display: flex; align-items: center; gap: 8px; }
+.card-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 600px) { .card-grid2 { grid-template-columns: 1fr; } }
+
+/* ── Chart ─────────────────────── */
+.chart-wrap { position: relative; height: 200px; }
+.chart-wrap-tall { position: relative; height: 160px; }
+
+/* ── Tech Indicators ─────────────── */
+.tech-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+@media (max-width: 500px) { .tech-grid { grid-template-columns: repeat(2,1fr); } }
+.tech-item { background: var(--bg3); border-radius: 8px; padding: 8px 10px; }
+.tech-item-label { font-size: 10px; color: var(--text2); margin-bottom: 2px; }
+.tech-item-val { font-size: 15px; font-weight: 600; }
+
+/* ── AI Analysis Panel ──────────── */
+.ai-panel { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.ai-header {
+  background: linear-gradient(90deg,#1a2744,#1e2535);
+  padding: 10px 16px; display: flex; align-items: center; gap: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.ai-title { font-size: 13px; font-weight: 600; color: var(--accent); }
+.btn-ai {
+  margin-left: auto;
+  background: linear-gradient(90deg,var(--accent),var(--accent2));
+  border: none; border-radius: 8px; color: #fff;
+  padding: 7px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+  display: flex; align-items: center; gap: 6px;
+}
+.btn-ai:disabled { opacity: 0.5; cursor: not-allowed; }
+.ai-body { padding: 14px 16px; }
+.ai-loading { color: var(--text2); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.spinner { width: 16px; height: 16px; border: 2px solid var(--border);
+  border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ai-score-row { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.ai-score-box { background: var(--bg3); border-radius: 8px; padding: 8px 14px; text-align: center; min-width: 90px; }
+.ai-score-box .label { font-size: 10px; color: var(--text2); margin-bottom: 2px; }
+.ai-score-box .val { font-size: 20px; font-weight: 700; }
+.ai-summary { background: #22c55e18; border: 1px solid #22c55e40; border-radius: 8px;
+  padding: 10px 14px; font-size: 13px; line-height: 1.7; color: #d1fae5; margin-bottom: 10px; }
+.ai-summary.sell { background: #ef444418; border-color: #ef444440; color: #fecaca; }
+.ai-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.ai-tag { border-radius: 4px; padding: 2px 8px; font-size: 11px; border: 1px solid; }
+.ai-tag.pos { background: #22c55e18; color: #86efac; border-color: #22c55e40; }
+.ai-tag.neg { background: #ef444418; color: #fca5a5; border-color: #ef444440; }
+.ai-ts { font-size: 10px; color: var(--text2); margin-top: 8px; }
+.ai-placeholder { color: var(--text2); font-size: 13px; text-align: center; padding: 20px 0; }
+
+/* ── Event Table ─────────────────── */
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { color: var(--text2); padding: 6px 8px; border-bottom: 1px solid var(--border);
+  text-align: left; font-weight: 500; white-space: nowrap; }
+td { padding: 6px 8px; border-bottom: 1px solid #1e2535; }
+tr:hover td { background: #22263a40; }
+
+/* ── Scatter ─────────────────────── */
+.empty-state { color: var(--text2); text-align: center; padding: 40px 0; font-size: 13px; }
+
+/* ── Score colors ─────────────────── */
+.c-buy  { color: var(--green); }
+.c-sell { color: var(--red); }
+.c-neu  { color: var(--yellow); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🇯🇵 日本株分析ダッシュボード</h1>
+  <span id="dataBadge" class="badge badge-demo">DEMO</span>
+  <span class="ts" id="genTs"></span>
+  <button class="btn-refresh" onclick="refreshData()">⟳ データ更新</button>
+</header>
+
+<div class="layout">
+  <!-- ── 左パネル：銘柄リスト ── -->
+  <div class="left-panel">
+    <div class="search-area">
+      <input type="text" id="searchInput" placeholder="銘柄名・コードで検索..." oninput="filterStocks()">
+      <div class="filter-row">
+        <select id="filterSector" onchange="filterStocks()">
+          <option value="">すべての業種</option>
+        </select>
+        <select id="filterLabel" onchange="filterStocks()">
+          <option value="">すべての推奨</option>
+          <option value="強い買い推奨">強い買い推奨</option>
+          <option value="買い">買い</option>
+          <option value="中立">中立</option>
+          <option value="売り">売り</option>
+          <option value="強い売り推奨">強い売り推奨</option>
+        </select>
+      </div>
+    </div>
+    <div class="stock-list" id="stockList"></div>
+  </div>
+
+  <!-- ── 右パネル：詳細 ── -->
+  <div class="right-panel" id="rightPanel">
+    <div class="empty-state">← 銘柄を選択してください</div>
+  </div>
+</div>
+
+<script>
+// ─── データ管理 ───────────────────────────────────
+const SERVER = 'http://localhost:5000';
+let allStocks = [];
+let aiResults = {};
+let selectedCode = null;
+let priceChart = null, deviationChart = null, macdChart = null;
+
+// ─── 初期化 ───────────────────────────────────────
+async function init() {
+  await loadData();
+  await loadAiResults();
+}
+
+async function loadData() {
+  try {
+    // サーバー経由で取得を試みる
+    const res = await fetch(`${SERVER}/api/data`);
+    const data = await res.json();
+    applyData(data);
+  } catch {
+    // サーバーなしの場合は直接ファイルを読む
+    try {
+      const res = await fetch('./dashboard_data.json');
+      const data = await res.json();
+      applyData(data);
+    } catch(e) {
+      document.getElementById('rightPanel').innerHTML = '<div class="empty-state">⚠️ データを読み込めません。<br>server.py を起動するか dashboard_data.json を生成してください。</div>';
+    }
+  }
+}
+
+function applyData(data) {
+  allStocks = data.stocks || [];
+  document.getElementById('genTs').textContent = '更新: ' + (data.generated_at || '').slice(0,16).replace('T',' ');
+  const badge = document.getElementById('dataBadge');
+  badge.className = 'badge ' + (data.is_demo ? 'badge-demo' : 'badge-live');
+  badge.textContent = data.is_demo ? 'DEMO' : 'LIVE';
+  buildSectorFilter();
+  renderStockList(allStocks);
+}
+
+async function loadAiResults() {
+  try {
+    const res = await fetch(`${SERVER}/api/ai_results`);
+    aiResults = await res.json() || {};
+  } catch {
+    // 静的モード（GitHub Pages等）: 直接ファイルを読む
+    try {
+      const res = await fetch('./ai_results.json');
+      aiResults = await res.json() || {};
+    } catch { aiResults = {}; }
+  }
+}
+
+async function refreshData() {
+  if (!confirm('データを更新しますか？（数分かかります）')) return;
+  try {
+    const res = await fetch(`${SERVER}/api/refresh`, { method: 'POST' });
+    const j = await res.json();
+    if (j.ok) { await loadData(); alert('更新完了！'); }
+    else alert('更新失敗: ' + j.error);
+  } catch {
+    alert('静的モードで動作中です。\nローカルで run_analysis_yf.py を実行後、GitHub にプッシュしてください。');
+  }
+}
+
+// ─── 業種フィルタ構築 ───────────────────────────────
+function buildSectorFilter() {
+  const sectors = [...new Set(allStocks.map(s => s.sector).filter(Boolean))].sort();
+  const sel = document.getElementById('filterSector');
+  sel.innerHTML = '<option value="">すべての業種</option>' +
+    sectors.map(s => `<option value="${s}">${s}</option>`).join('');
+}
+
+// ─── 銘柄リスト描画 ────────────────────────────────
+function filterStocks() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const sector = document.getElementById('filterSector').value;
+  const label = document.getElementById('filterLabel').value;
+  const filtered = allStocks.filter(s => {
+    const matchQ = !q || s.code.includes(q) || (s.company_name||'').toLowerCase().includes(q);
+    const matchS = !sector || s.sector === sector;
+    const lbl = s.recommendation_label_v2 || s.recommendation_label || '';
+    const matchL = !label || lbl === label;
+    return matchQ && matchS && matchL;
+  });
+  renderStockList(filtered);
+}
+
+function renderStockList(stocks) {
+  const sorted = [...stocks].sort((a,b) => {
+    const sa = a.recommendation_score_v2 ?? a.recommendation_score ?? 0;
+    const sb = b.recommendation_score_v2 ?? b.recommendation_score ?? 0;
+    return sb - sa;
+  });
+  const el = document.getElementById('stockList');
+  el.innerHTML = sorted.map(s => {
+    const score = s.recommendation_score_v2 ?? s.recommendation_score ?? 0;
+    const label = s.recommendation_label_v2 || s.recommendation_label || '';
+    const dev = s.latest_deviation_pct;
+    const scoreClass = score >= 10 ? 'c-buy' : score <= -10 ? 'c-sell' : 'c-neu';
+    const chipColor = labelColor(label);
+    const hasAI = !!aiResults[s.code];
+    return `
+      <div class="stock-item${s.code===selectedCode?' active':''}" onclick="selectStock('${s.code}')">
+        <div class="stock-item-top">
+          <div>
+            <div class="stock-name">${s.company_name||s.code} ${hasAI?'🤖':''}</div>
+            <div class="stock-code">${s.code} · ${s.sector||''}</div>
+          </div>
+          <div class="stock-score ${scoreClass}">${score>0?'+':''}${score}</div>
+        </div>
+        <div class="stock-item-bottom">
+          <div class="dev-pct ${dev<0?'c-buy':dev>0?'c-sell':''}">
+            乖離率 ${dev!=null?(dev>0?'+':'')+dev.toFixed(1)+'%':'--'}
+          </div>
+          <div class="label-chip" style="color:${chipColor};border-color:${chipColor}40">${label}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function labelColor(label) {
+  if (label.includes('強い買い')) return '#22c55e';
+  if (label.includes('買い')) return '#4ade80';
+  if (label.includes('強い売り')) return '#ef4444';
+  if (label.includes('売り')) return '#f87171';
+  return '#f59e0b';
+}
+
+// ─── 銘柄選択 ─────────────────────────────────────
+function selectStock(code) {
+  selectedCode = code;
+  const stock = allStocks.find(s => s.code === code);
+  if (!stock) return;
+  renderDetail(stock);
+  renderStockList(allStocks.filter(s => {
+    const q = document.getElementById('searchInput').value.toLowerCase();
+    const sector = document.getElementById('filterSector').value;
+    const label = document.getElementById('filterLabel').value;
+    const matchQ = !q || s.code.includes(q) || (s.company_name||'').toLowerCase().includes(q);
+    const matchS = !sector || s.sector === sector;
+    const lbl = s.recommendation_label_v2 || s.recommendation_label || '';
+    const matchL = !label || lbl === label;
+    return matchQ && matchS && matchL;
+  }));
+  // スマホ時は右パネルにスクロール
+  document.getElementById('rightPanel').scrollIntoView({behavior:'smooth'});
+}
+
+// ─── 詳細パネル描画 ────────────────────────────────
+function renderDetail(stock) {
+  const score = stock.recommendation_score_v2 ?? stock.recommendation_score ?? 0;
+  const label = stock.recommendation_label_v2 || stock.recommendation_label || '';
+  const dev = stock.latest_deviation_pct;
+  const ta = stock.technical || {};
+  const aiResult = aiResults[stock.code];
+
+  document.getElementById('rightPanel').innerHTML = `
+    <!-- KPI -->
+    <div class="kpi-row">
+      ${kpiCard('推奨スコア', (score>0?'+':'')+score, score>=10?'c-buy':score<=-10?'c-sell':'c-neu')}
+      ${kpiCard('乖離率', dev!=null?(dev>0?'+':'')+dev.toFixed(1)+'%':'--', dev!=null&&dev<0?'c-buy':dev>0?'c-sell':'c-neu')}
+      ${kpiCard('現在株価', stock.latest_actual_price!=null?stock.latest_actual_price.toLocaleString()+'円':'--', '')}
+      ${kpiCard('理論株価', stock.latest_theoretical_price!=null?stock.latest_theoretical_price.toLocaleString()+'円':'--', '')}
+    </div>
+
+    <!-- AI分析ボタン（常時表示） -->
+    <div style="background:#1a2744;border:1px solid #3b82f6;border-radius:12px;padding:14px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <span style="font-size:20px;">🤖</span>
+      <div style="flex:1;">
+        <div style="color:#7dd3fc;font-weight:600;font-size:13px;">AI分析レポート</div>
+        <div style="color:#64748b;font-size:11px;">ボタンを押すとAIが総合分析します</div>
+      </div>
+      <button onclick="runAIAnalysis('${stock.code}')" id="btnAI"
+        style="background:linear-gradient(90deg,#4f8ef7,#7c5cfc);border:none;border-radius:8px;
+               color:#fff;padding:9px 20px;font-size:13px;font-weight:700;cursor:pointer;">
+        ✨ AI分析を実行
+      </button>
+    </div>
+
+    <!-- AI分析結果（実行後に表示） -->
+    <div id="aiResultPanel" style="${aiResult ? '' : 'display:none;'}background:#162417;border:1px solid #22c55e40;border-radius:12px;padding:14px 16px;">
+      ${aiResult ? renderAIResult(aiResult) : ''}
+    </div>
+
+    <!-- 株価チャート -->
+    <div class="card">
+      <div class="card-title">📈 株価チャート <span style="font-size:10px;color:var(--text2);font-weight:400;">(直近120営業日)</span></div>
+      <div class="chart-wrap"><canvas id="priceChart"></canvas></div>
+    </div>
+
+    <!-- テクニカル指標 -->
+    <div class="card">
+      <div class="card-title">📐 テクニカル指標</div>
+      <div class="tech-grid">
+        ${techItem('RSI(14)', ta.rsi!=null?ta.rsi:'--', rsiColor(ta.rsi))}
+        ${techItem('MACD', ta.macd!=null?ta.macd:'--', ta.macd>0?'c-buy':ta.macd<0?'c-sell':'c-neu')}
+        ${techItem('MACDシグナル', ta.macd_signal!=null?ta.macd_signal:'--', '')}
+        ${techItem('BB位置', ta.bb_position!=null?(ta.bb_position*100).toFixed(0)+'%':'--', bbColor(ta.bb_position))}
+        ${techItem('MA5', ta.ma5!=null?ta.ma5.toLocaleString():'--', '')}
+        ${techItem('MA25', ta.ma25!=null?ta.ma25.toLocaleString():'--', '')}
+        ${techItem('テクニカルスコア', ta.technical_score!=null?(ta.technical_score>0?'+':'')+ta.technical_score:'--',
+          ta.technical_score>=5?'c-buy':ta.technical_score<=-5?'c-sell':'c-neu')}
+        ${techItem('MA75', ta.ma75!=null?ta.ma75.toLocaleString():'--', '')}
+        ${techItem('BB上限', ta.bb_upper!=null?ta.bb_upper.toLocaleString():'--', '')}
+      </div>
+      <div class="card-grid2" style="margin-top:12px;">
+        <div><div class="card-title" style="font-size:11px;">MACD</div><div class="chart-wrap-tall"><canvas id="macdChart"></canvas></div></div>
+        <div><div class="card-title" style="font-size:11px;">RSI</div><div class="chart-wrap-tall"><canvas id="rsiChart"></canvas></div></div>
+      </div>
+    </div>
+
+    <!-- 理論株価乖離チャート -->
+    <div class="card">
+      <div class="card-title">📊 理論株価乖離履歴</div>
+      <div class="chart-wrap"><canvas id="deviationChart"></canvas></div>
+    </div>
+
+    <!-- 決算履歴テーブル -->
+    <div class="card">
+      <div class="card-title">📋 決算発表履歴</div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr>
+            <th>発表日</th><th>EPS</th><th>BPS</th><th>ROE</th>
+            <th>乖離率</th><th>5日後</th><th>20日後</th><th>60日後</th>
+          </tr></thead>
+          <tbody>
+            ${(stock.events||[]).slice().reverse().map(e => `
+              <tr>
+                <td>${e.disclosure_date||''}</td>
+                <td>${e.eps!=null?e.eps:'--'}</td>
+                <td>${e.bps!=null?e.bps:'--'}</td>
+                <td style="color:${e.roe>10?'var(--green)':''}">${e.roe!=null?e.roe.toFixed(1)+'%':'--'}</td>
+                <td class="${e.deviation_pct<0?'c-buy':e.deviation_pct>0?'c-sell':''}">${e.deviation_pct!=null?(e.deviation_pct>0?'+':'')+e.deviation_pct.toFixed(1)+'%':'--'}</td>
+                <td class="${e.price_change_5d>0?'c-buy':e.price_change_5d<0?'c-sell':''}">${e.price_change_5d!=null?(e.price_change_5d>0?'+':'')+e.price_change_5d.toFixed(1)+'%':'--'}</td>
+                <td class="${e.price_change_20d>0?'c-buy':e.price_change_20d<0?'c-sell':''}">${e.price_change_20d!=null?(e.price_change_20d>0?'+':'')+e.price_change_20d.toFixed(1)+'%':'--'}</td>
+                <td class="${e.price_change_60d>0?'c-buy':e.price_change_60d<0?'c-sell':''}">${e.price_change_60d!=null?(e.price_change_60d>0?'+':'')+e.price_change_60d.toFixed(1)+'%':'--'}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  // チャートを描画
+  drawPriceChart(stock);
+  drawDeviationChart(stock);
+  drawMacdChart(stock);
+  drawRsiChart(stock);
+}
+
+function kpiCard(label, val, cls) {
+  return `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-val ${cls}">${val}</div></div>`;
+}
+function techItem(label, val, cls) {
+  return `<div class="tech-item"><div class="tech-item-label">${label}</div><div class="tech-item-val ${cls}">${val}</div></div>`;
+}
+function rsiColor(rsi) { return rsi==null?'':rsi<=30?'c-buy':rsi>=70?'c-sell':'c-neu'; }
+function bbColor(pos) { return pos==null?'':pos<=0.2?'c-buy':pos>=0.8?'c-sell':'c-neu'; }
+
+// ─── AI分析実行 ────────────────────────────────────
+async function runAIAnalysis(code) {
+  const btn = document.getElementById('btnAI');
+  const panel = document.getElementById('aiResultPanel');
+  btn.disabled = true;
+  btn.textContent = '分析中...';
+  panel.style.display = 'block';
+  panel.innerHTML = '<div style="color:#94a3b8;display:flex;align-items:center;gap:8px;padding:8px 0;"><div class="spinner"></div> AIが分析中です...</div>';
+
+  try {
+    // プロンプトとデータを取得（サーバー優先、なければローカル生成）
+    let prompt, stock_data;
+    try {
+      const res = await fetch(`${SERVER}/api/analyze/${code}`, { method: 'POST' });
+      const j = await res.json();
+      prompt = j.prompt;
+      stock_data = j.stock_data;
+    } catch {
+      // 静的モード: ローカルデータからプロンプトを直接生成
+      stock_data = allStocks.find(s => s.code === code);
+      prompt = buildLocalPrompt(stock_data);
+    }
+
+    // Cowork の askClaude を使用（利用可能な場合）
+    let result;
+    if (window.cowork && window.cowork.askClaude) {
+      const aiText = await window.cowork.askClaude(prompt, []);
+      result = parseAIResponse(aiText);
+    } else {
+      // フォールバック: ルールベーススコア
+      result = calcRuleBasedScore(stock_data);
+    }
+
+    // 結果をサーバーに保存（静的モードでは無視）
+    try {
+      await fetch(`${SERVER}/api/save_analysis`, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ code, result }),
+      });
+    } catch {} // 静的モードではスキップ
+
+    // ローカルキャッシュに反映
+    aiResults[code] = { ...result, analyzed_at: new Date().toISOString(), code };
+    panel.innerHTML = renderAIResult(aiResults[code]);
+
+  } catch(e) {
+    panel.innerHTML = `<div style="color:var(--red);font-size:13px;">⚠️ エラー: ${e.message}</div>`;
+  }
+  btn.disabled = false;
+  btn.textContent = '✨ AI分析を実行';
+}
+
+function buildLocalPrompt(stock) {
+  if (!stock) return 'データがありません';
+  const ta = stock.technical || {};
+  const events = (stock.events || []).slice(-3);
+  const fmt = (v, d=1) => v != null ? (v > 0 ? '+' : '') + v.toFixed(d) : '--';
+  let prompt = `以下は日本株 ${stock.company_name}（証券コード: ${stock.code}、業種: ${stock.sector}）の分析データです。
+このデータを総合的に分析し、投資推奨スコア（-100〜+100）と具体的な判断根拠を日本語で述べてください。
+
+## 理論株価分析
+- 現在株価: ${stock.latest_actual_price}円
+- 理論株価: ${stock.latest_theoretical_price}円
+- 乖離率: ${fmt(stock.latest_deviation_pct)}%
+- 過去の収束ヒット率: ${stock.hit_rate_convergence}%
+- 平均発表後5日リターン: ${fmt(stock.avg_post5d_return, 2)}%
+- 平均発表後20日リターン: ${fmt(stock.avg_post20d_return, 2)}%
+
+## テクニカル指標
+- RSI(14): ${ta.rsi ?? '--'}（30以下=売られすぎ、70以上=買われすぎ）
+- MACD: ${ta.macd ?? '--'}、シグナル: ${ta.macd_signal ?? '--'}
+- ボリンジャーバンド位置: ${ta.bb_position ?? '--'}（0=下限、0.5=中央、1=上限）
+- 移動平均: MA5=${ta.ma5 ?? '--'}、MA25=${ta.ma25 ?? '--'}、MA75=${ta.ma75 ?? '--'}
+
+## 直近決算履歴（最新3件）
+`;
+  events.forEach(e => {
+    prompt += `- ${e.disclosure_date || ''}: EPS=${e.eps}, ROE=${e.roe}%, 乖離率=${fmt(e.deviation_pct)}%, 発表後20日=${fmt(e.price_change_20d)}%\n`;
+  });
+  prompt += `
+## 出力形式
+以下のJSON形式で回答してください:
+{
+  "score": <-100〜+100の整数>,
+  "label": <"強い買い推奨"|"買い"|"中立"|"売り"|"強い売り推奨">,
+  "summary": <2〜3文の総合コメント>,
+  "positives": [<買い材料1>, <買い材料2>],
+  "negatives": [<リスク要因1>, <リスク要因2>],
+  "score_breakdown": {
+    "theoretical": <理論株価スコア -50〜+50>,
+    "technical": <テクニカルスコア -30〜+30>,
+    "fundamental": <ファンダメンタルスコア -20〜+20>
+  }
+}`;
+  return prompt;
+}
+
+function parseAIResponse(text) {
+  // JSONブロックを抽出
+  try {
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) return JSON.parse(match[0]);
+  } catch {}
+  return { score: 0, label: '中立', summary: text, positives: [], negatives: [] };
+}
+
+function calcRuleBasedScore(stock) {
+  // サーバーなし・askClaude なしのフォールバック
+  const score = stock.recommendation_score_v2 ?? stock.recommendation_score ?? 0;
+  const dev = stock.latest_deviation_pct ?? 0;
+  const ta = stock.technical || {};
+  const label = stock.recommendation_label_v2 || stock.recommendation_label || '中立';
+  const positives = [];
+  const negatives = [];
+  if (dev < -10) positives.push(`理論株価比 ${dev.toFixed(1)}% 割安`);
+  if (dev > 10) negatives.push(`理論株価比 +${dev.toFixed(1)}% 割高`);
+  if (ta.rsi && ta.rsi < 35) positives.push(`RSI ${ta.rsi} — 売られすぎ水準`);
+  if (ta.rsi && ta.rsi > 65) negatives.push(`RSI ${ta.rsi} — 買われすぎ水準`);
+  if (ta.macd && ta.macd_signal && ta.macd > ta.macd_signal) positives.push('MACDがシグナル線を上回る');
+  if (ta.macd && ta.macd_signal && ta.macd < ta.macd_signal) negatives.push('MACDがシグナル線を下回る');
+  return { score, label, summary: `ルールベース分析: ${label}`, positives, negatives };
+}
+
+function renderAIResult(r) {
+  if (!r) return '<div class="ai-placeholder">分析結果なし</div>';
+  const score = r.score ?? 0;
+  const isBuy = score >= 0;
+  const positives = r.positives || [];
+  const negatives = r.negatives || [];
+  const ts = r.analyzed_at ? new Date(r.analyzed_at).toLocaleString('ja-JP') : '';
+  return `
+    <div class="ai-score-row">
+      <div class="ai-score-box">
+        <div class="label">AIスコア</div>
+        <div class="val ${score>=10?'c-buy':score<=-10?'c-sell':'c-neu'}">${score>0?'+':''}${score}</div>
+      </div>
+      <div class="ai-score-box">
+        <div class="label">判定</div>
+        <div class="val" style="font-size:14px;color:${labelColor(r.label||'')}">${r.label||'--'}</div>
+      </div>
+      ${r.score_breakdown ? `
+      <div class="ai-score-box" style="flex:1;">
+        <div class="label">内訳</div>
+        <div style="font-size:11px;color:var(--text2);margin-top:2px;">
+          理論株価 ${r.score_breakdown.theoretical??0} / テクニカル ${r.score_breakdown.technical??0} / 財務 ${r.score_breakdown.fundamental??0}
+        </div>
+      </div>` : ''}
+    </div>
+    <div class="ai-summary ${!isBuy?'sell':''}">${r.summary||''}</div>
+    <div class="ai-tags">
+      ${positives.map(p=>`<span class="ai-tag pos">✓ ${p}</span>`).join('')}
+      ${negatives.map(n=>`<span class="ai-tag neg">✗ ${n}</span>`).join('')}
+    </div>
+    ${ts ? `<div class="ai-ts">分析日時: ${ts}</div>` : ''}
+  `;
+}
+
+// ─── チャート描画 ──────────────────────────────────
+const CHART_OPTS = {
+  responsive: true, maintainAspectRatio: false,
+  plugins: { legend: { labels: { color: '#94a3b8', font: { size: 11 } } } },
+  scales: {
+    x: { ticks: { color: '#64748b', font: { size: 10 }, maxTicksLimit: 8 }, grid: { color: '#1e2535' } },
+    y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#1e2535' } },
+  }
+};
+
+function drawPriceChart(stock) {
+  const ctx = document.getElementById('priceChart');
+  if (!ctx) return;
+  if (priceChart) priceChart.destroy();
+
+  const history = stock.technical?.price_history || [];
+  const ta = stock.technical || {};
+  if (!history.length) { ctx.parentElement.innerHTML = '<div class="empty-state">株価データなし</div>'; return; }
+
+  const labels = history.map(h => h.date);
+  const closes = history.map(h => h.close);
+
+  // MA線
+  const ma5 = movingAverage(closes, 5);
+  const ma25 = movingAverage(closes, 25);
+
+  // ボリンジャーバンド（簡易）
+  const bb = bollingerBands(closes, 20);
+
+  priceChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: '株価', data: closes, borderColor: '#4f8ef7', borderWidth: 2, pointRadius: 0, tension: 0.2, fill: false, order: 1 },
+        { label: 'MA5', data: ma5, borderColor: '#22c55e', borderWidth: 1, pointRadius: 0, tension: 0.2, fill: false, order: 2 },
+        { label: 'MA25', data: ma25, borderColor: '#f59e0b', borderWidth: 1, pointRadius: 0, tension: 0.2, fill: false, order: 3 },
+        { label: 'BB上限', data: bb.upper, borderColor: '#94a3b860', borderWidth: 1, pointRadius: 0, tension: 0.2, fill: false, borderDash: [4,4], order: 4 },
+        { label: 'BB下限', data: bb.lower, borderColor: '#94a3b860', borderWidth: 1, pointRadius: 0, tension: 0.2, fill: '-1', backgroundColor: '#94a3b808', borderDash: [4,4], order: 5 },
+      ]
+    },
+    options: { ...CHART_OPTS }
+  });
+}
+
+function drawDeviationChart(stock) {
+  const ctx = document.getElementById('deviationChart');
+  if (!ctx) return;
+  if (deviationChart) deviationChart.destroy();
+  const events = stock.events || [];
+  if (!events.length) { ctx.parentElement.innerHTML = '<div class="empty-state">決算データなし</div>'; return; }
+  const labels = events.map(e => e.disclosure_date||'');
+  const devs = events.map(e => e.deviation_pct ?? null);
+  deviationChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: '乖離率(%)',
+        data: devs,
+        backgroundColor: devs.map(d => d==null?'#64748b':d<0?'#22c55e88':'#ef444488'),
+        borderColor: devs.map(d => d==null?'#64748b':d<0?'#22c55e':'#ef4444'),
+        borderWidth: 1,
+      }]
+    },
+    options: {
+      ...CHART_OPTS,
+      plugins: { ...CHART_OPTS.plugins, legend: { display: false } },
+      scales: {
+        ...CHART_OPTS.scales,
+        y: { ...CHART_OPTS.scales.y, title: { display: true, text: '乖離率(%)', color:'#64748b', font:{size:10} } }
+      }
+    }
+  });
+}
+
+function drawMacdChart(stock) {
+  const ctx = document.getElementById('macdChart');
+  if (!ctx) return;
+  const history = stock.technical?.price_history || [];
+  if (history.length < 30) { ctx.parentElement.innerHTML = '<div class="empty-state" style="font-size:11px;">データ不足</div>'; return; }
+  const closes = history.map(h => h.close);
+  const labels = history.map(h => h.date);
+  const ema12 = emaArray(closes, 12);
+  const ema26 = emaArray(closes, 26);
+  const macdLine = ema12.map((v,i) => v != null && ema26[i] != null ? +(v - ema26[i]).toFixed(2) : null);
+  const signalLine = emaArray(macdLine.filter(v=>v!=null), 9);
+  const sigFull = new Array(macdLine.length).fill(null);
+  let si = 0;
+  macdLine.forEach((v,i) => { if (v!=null) { sigFull[i] = signalLine[si++] ?? null; } });
+  const hist = macdLine.map((v,i) => v!=null && sigFull[i]!=null ? +(v-sigFull[i]).toFixed(2) : null);
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'MACD', data: macdLine, type: 'line', borderColor: '#4f8ef7', borderWidth: 1.5, pointRadius: 0, fill: false, order: 1 },
+        { label: 'Signal', data: sigFull, type: 'line', borderColor: '#f59e0b', borderWidth: 1.5, pointRadius: 0, fill: false, order: 2 },
+        { label: 'Hist', data: hist, backgroundColor: hist.map(v=>v>0?'#22c55e88':'#ef444488'), order: 3 },
+      ]
+    },
+    options: { ...CHART_OPTS, plugins: { legend: { display: false } }, scales: { x: { ...CHART_OPTS.scales.x, ticks: { ...CHART_OPTS.scales.x.ticks, maxTicksLimit: 5 } }, y: CHART_OPTS.scales.y } }
+  });
+}
+
+function drawRsiChart(stock) {
+  const ctx = document.getElementById('rsiChart');
+  if (!ctx) return;
+  const history = stock.technical?.price_history || [];
+  if (history.length < 20) { ctx.parentElement.innerHTML = '<div class="empty-state" style="font-size:11px;">データ不足</div>'; return; }
+  const closes = history.map(h => h.close);
+  const labels = history.map(h => h.date);
+  const rsiArr = rsiArray(closes, 14);
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'RSI', data: rsiArr, borderColor: '#7c5cfc', borderWidth: 1.5, pointRadius: 0, fill: false },
+      ]
+    },
+    options: {
+      ...CHART_OPTS,
+      plugins: { legend: { display: false }, annotation: {} },
+      scales: {
+        x: { ...CHART_OPTS.scales.x, ticks: { ...CHART_OPTS.scales.x.ticks, maxTicksLimit: 5 } },
+        y: { ...CHART_OPTS.scales.y, min: 0, max: 100 }
+      }
+    }
+  });
+}
+
+// ─── テクニカル計算（フロントエンド用） ──────────────
+function movingAverage(data, n) {
+  return data.map((_, i) => i < n-1 ? null : +(data.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n).toFixed(2));
+}
+
+function emaArray(data, span) {
+  const k = 2/(span+1);
+  const result = [];
+  let prev = null;
+  for (const v of data) {
+    if (v == null) { result.push(null); continue; }
+    if (prev == null) { prev = v; result.push(+v.toFixed(2)); }
+    else { prev = v*k + prev*(1-k); result.push(+prev.toFixed(2)); }
+  }
+  return result;
+}
+
+function bollingerBands(data, n=20) {
+  const upper = [], lower = [];
+  data.forEach((_, i) => {
+    if (i < n-1) { upper.push(null); lower.push(null); return; }
+    const slice = data.slice(i-n+1, i+1);
+    const mean = slice.reduce((a,b)=>a+b,0)/n;
+    const std = Math.sqrt(slice.reduce((a,b)=>a+(b-mean)**2,0)/n);
+    upper.push(+(mean+2*std).toFixed(1));
+    lower.push(+(mean-2*std).toFixed(1));
+  });
+  return { upper, lower };
+}
+
+function rsiArray(data, period=14) {
+  const result = new Array(data.length).fill(null);
+  const gains = [], losses = [];
+  for (let i=1; i<data.length; i++) {
+    const d = data[i] - data[i-1];
+    gains.push(d>0?d:0);
+    losses.push(d<0?-d:0);
+  }
+  if (gains.length < period) return result;
+  let ag = gains.slice(0,period).reduce((a,b)=>a+b,0)/period;
+  let al = losses.slice(0,period).reduce((a,b)=>a+b,0)/period;
+  result[period] = +(100 - 100/(1+ag/Math.max(al,0.0001))).toFixed(1);
+  for (let i=period; i<gains.length; i++) {
+    ag = (ag*(period-1)+gains[i])/period;
+    al = (al*(period-1)+losses[i])/period;
+    result[i+1] = +(100 - 100/(1+ag/Math.max(al,0.0001))).toFixed(1);
+  }
+  return result;
+}
+
+// ─── 起動 ─────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
